@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Note } from "../service/sticky-notes";
 import { notes_json } from "../service/sticky-notes";
+import { createNote, fetchNotes } from "../service/notes-api";
 import AddModal from "./AddModal";
 import Card from "./Card";
 
@@ -12,6 +13,7 @@ interface FormData {
 }
 
 type FormFieldElement = HTMLInputElement | HTMLTextAreaElement;
+type SyncState = "syncing" | "online" | "offline";
 
 const inputClassName =
   "mt-2 w-full rounded-2xl border border-stone-200 bg-white/90 px-4 py-3 text-sm text-stone-900 outline-none transition duration-300 placeholder:text-stone-400 focus:border-stone-900 focus:ring-4 focus:ring-amber-100";
@@ -40,6 +42,19 @@ const isNote = (value: unknown): value is Note => {
   );
 };
 
+const dedupeNotes = (notes: Note[]) => {
+  const seen = new Set<string>();
+
+  return notes.filter((note) => {
+    if (seen.has(note.id)) {
+      return false;
+    }
+
+    seen.add(note.id);
+    return true;
+  });
+};
+
 const getInitialNotes = (): Note[] => {
   if (typeof window === "undefined") {
     return notes_json;
@@ -60,7 +75,9 @@ const getInitialNotes = (): Note[] => {
 
     const validNotes = parsedNotes.filter(isNote);
 
-    return validNotes.length === parsedNotes.length ? validNotes : notes_json;
+    return validNotes.length === parsedNotes.length
+      ? dedupeNotes(validNotes)
+      : notes_json;
   } catch {
     return notes_json;
   }
@@ -72,6 +89,11 @@ export default function Notes() {
   const [showModal, setShowModal] = useState(false);
   const [formData, setFormData] = useState<FormData>(getEmptyFormData);
   const [errors, setErrors] = useState<Partial<FormData>>({});
+  const [syncState, setSyncState] = useState<SyncState>("syncing");
+  const [statusMessage, setStatusMessage] = useState(
+    "Connecting to backend..."
+  );
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const normalizedSearch = search.trim().toLowerCase();
   const filteredNotes = stickyNotes.filter((note) => {
@@ -88,11 +110,44 @@ export default function Notes() {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(stickyNotes));
   }, [stickyNotes]);
 
+  useEffect(() => {
+    let isActive = true;
+
+    const loadNotes = async () => {
+      try {
+        const apiNotes = await fetchNotes();
+
+        if (!isActive) {
+          return;
+        }
+
+        setStickyNotes((current) => dedupeNotes([...apiNotes, ...current]));
+        setSyncState("online");
+        setStatusMessage("Backend connected. New sticky notes will sync.");
+      } catch {
+        if (!isActive) {
+          return;
+        }
+
+        setSyncState("offline");
+        setStatusMessage(
+          "Backend is offline right now. Using browser-saved notes for now."
+        );
+      }
+    };
+
+    void loadNotes();
+
+    return () => {
+      isActive = false;
+    };
+  }, []);
 
   const closeModal = () => {
     setShowModal(false);
     setErrors({});
     setFormData(getEmptyFormData());
+    setIsSubmitting(false);
   };
 
   const handleChange = (event: React.ChangeEvent<FormFieldElement>) => {
@@ -140,25 +195,57 @@ export default function Notes() {
     return Object.keys(newErrors).length === 0;
   };
 
-  const handleAddNotes = (event: React.FormEvent<HTMLFormElement>) => {
+  const handleAddNotes = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
     if (!validate()) {
       return;
     }
 
-    setStickyNotes((current) => [
-      {
+    const noteDraft = {
+      name: formData.name.trim(),
+      content: formData.content.trim(),
+      link: formData.link.trim(),
+      img: formData.img.trim(),
+    };
+
+    setIsSubmitting(true);
+
+    try {
+      const savedNote = await createNote(noteDraft);
+
+      setStickyNotes((current) => [savedNote, ...current]);
+      setSyncState("online");
+      setStatusMessage("Saved to backend successfully.");
+      closeModal();
+    } catch {
+      const fallbackNote: Note = {
         id: crypto.randomUUID(),
-        name: formData.name.trim(),
-        content: formData.content.trim(),
-        link: formData.link.trim(),
-        img: formData.img.trim(),
-      },
-      ...current,
-    ]);
-    closeModal();
+        ...noteDraft,
+      };
+
+      setStickyNotes((current) => [fallbackNote, ...current]);
+      setSyncState("offline");
+      setStatusMessage(
+        "Saved in this browser only because the backend could not be reached."
+      );
+      closeModal();
+    }
   };
+
+  const statusStyles =
+    syncState === "online"
+      ? "border-emerald-200/70 bg-emerald-50/85 text-emerald-950"
+      : syncState === "offline"
+        ? "border-amber-200/70 bg-amber-50/85 text-amber-950"
+        : "border-stone-200/70 bg-white/75 text-stone-700";
+
+  const statusDot =
+    syncState === "online"
+      ? "bg-emerald-500"
+      : syncState === "offline"
+        ? "bg-amber-500"
+        : "bg-stone-400";
 
   return (
     <>
@@ -174,17 +261,17 @@ export default function Notes() {
                       Smart pinboard
                     </span>
                     <h1 className="font-display mt-4 text-4xl font-semibold leading-tight text-stone-950 sm:text-5xl">
-                      Your sticky notes, but with real presence.
+                      Your sticky notes, with backend storage now in the loop.
                     </h1>
                     <p className="mt-4 max-w-xl text-base leading-7 text-stone-600">
                       Save tutorials, references, and inspiration in a board
-                      that feels cleaner to scan, easier to search, and nicer
-                      to keep open all day.
+                      that feels cleaner to scan, easier to search, and ready
+                      to sync through an API.
                     </p>
                   </div>
 
                   <div className="grid gap-3 sm:grid-cols-2 lg:w-[290px]">
-                    {/* <div className="rounded-[24px] bg-stone-950 p-4 text-stone-50 shadow-[0_18px_40px_-24px_rgba(28,17,8,0.8)]">
+                    <div className="rounded-[24px] bg-stone-950 p-4 text-stone-50 shadow-[0_18px_40px_-24px_rgba(28,17,8,0.8)]">
                       <p className="text-xs font-semibold uppercase tracking-[0.24em] text-stone-400">
                         Total notes
                       </p>
@@ -192,11 +279,11 @@ export default function Notes() {
                         {stickyNotes.length}
                       </p>
                       <p className="mt-1 text-xs text-stone-400">
-                        One place for your saved learning links.
+                        Local UI with backend-ready storage.
                       </p>
-                    </div> */}
+                    </div>
 
-                    {/* <div className="rounded-[24px] border border-amber-200/70 bg-amber-50/80 p-4 shadow-[0_18px_40px_-24px_rgba(120,84,24,0.3)]">
+                    <div className="rounded-[24px] border border-amber-200/70 bg-amber-50/80 p-4 shadow-[0_18px_40px_-24px_rgba(120,84,24,0.3)]">
                       <p className="text-xs font-semibold uppercase tracking-[0.24em] text-amber-800">
                         Showing
                       </p>
@@ -208,7 +295,23 @@ export default function Notes() {
                           ? `Matches for "${search.trim()}".`
                           : "Everything on your board."}
                       </p>
-                    </div> */}
+                    </div>
+                  </div>
+                </div>
+
+                <div className={`rounded-[24px] border px-4 py-3 ${statusStyles}`}>
+                  <div className="flex items-start gap-3">
+                    <span className={`mt-1 h-2.5 w-2.5 rounded-full ${statusDot}`} />
+                    <div>
+                      <p className="text-sm font-semibold">
+                        {syncState === "online"
+                          ? "Backend connected"
+                          : syncState === "offline"
+                            ? "Backend unavailable"
+                            : "Checking backend"}
+                      </p>
+                      <p className="mt-1 text-sm leading-6">{statusMessage}</p>
+                    </div>
                   </div>
                 </div>
 
@@ -299,19 +402,19 @@ export default function Notes() {
                 Quick tip
               </p>
               <p className="mt-3 text-sm leading-6 text-amber-950">
-                Short titles, one-line descriptions, and a clean thumbnail make
-                this kind of board feel much more premium.
-              </p>  
+                Run the API server with `npm run server`, then the app can read
+                and save sticky notes through `/api/notes`.
+              </p>
             </div>
             <div className="rounded-[30px] border border-amber-200/60 bg-amber-50/85 p-6 shadow-[0_24px_70px_-40px_rgba(120,84,24,0.35)]">
-                <p className="text-xs font-semibold uppercase tracking-[0.28em] text-amber-700 ">
+              <p className="text-xs font-semibold uppercase tracking-[0.28em] text-amber-700">
                 Better scanning
-                </p>
-                <p className="mt-1 text-sm leading-6 text-amber-950">
-                Recent notes, totals, and filtered counts are visible
+              </p>
+              <p className="mt-1 text-sm leading-6 text-amber-950">
+                Recent notes, totals, search, and backend status are visible
                 without feeling crowded.
-                </p>
-            </div >
+              </p>
+            </div>
           </aside>
         </div>
       </section>
@@ -439,9 +542,10 @@ export default function Notes() {
             </button>
             <button
               type="submit"
-              className="rounded-full bg-stone-950 px-6 py-3 text-sm font-semibold text-white transition duration-300 hover:bg-stone-800"
+              disabled={isSubmitting}
+              className="rounded-full bg-stone-950 px-6 py-3 text-sm font-semibold text-white transition duration-300 hover:bg-stone-800 disabled:cursor-not-allowed disabled:bg-stone-400"
             >
-              Add note
+              {isSubmitting ? "Saving..." : "Add note"}
             </button>
           </div>
         </form>
