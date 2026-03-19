@@ -5,6 +5,7 @@ interface Params {
   onClose: () => void;
   title?: string;
   description?: string;
+  theme: "light" | "dark";
   children: React.ReactNode;
 }
 
@@ -13,6 +14,7 @@ function AddModal({
   onClose,
   title,
   description,
+  theme,
   children,
 }: Params) {
   useEffect(() => {
@@ -42,13 +44,22 @@ function AddModal({
     return null;
   }
 
+  const isDarkTheme = theme === "dark";
+
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/50 px-4 py-8 backdrop-blur-md"
+      className={`fixed inset-0 z-50 overflow-y-auto px-3 py-3 backdrop-blur-md sm:px-4 sm:py-6 ${
+        isDarkTheme ? "bg-black/60" : "bg-stone-950/50"
+      }`}
       onClick={onClose}
     >
       <div
-        className="relative w-full max-w-4xl overflow-hidden rounded-[30px] border border-white/60 bg-white/95 p-6 shadow-[0_30px_80px_-30px_rgba(34,18,7,0.55)] sm:p-8"
+        className={`relative mx-auto my-auto w-full max-w-4xl overflow-y-auto rounded-[26px] border p-4 shadow-[0_30px_80px_-30px_rgba(34,18,7,0.55)] sm:max-h-[calc(100vh-3rem)] sm:rounded-[30px] sm:p-8 ${
+          isDarkTheme
+            ? "border-white/10 bg-[#191513]/96"
+            : "border-white/60 bg-white/95"
+        }`}
+        style={{ maxHeight: "calc(100vh - 1.5rem)" }}
         onClick={(event) => event.stopPropagation()}
       >
         <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-orange-300 via-amber-300 to-rose-300" />
@@ -57,7 +68,11 @@ function AddModal({
           type="button"
           onClick={onClose}
           aria-label="Close modal"
-          className="absolute right-4 top-4 inline-flex h-10 w-10 items-center justify-center rounded-full border border-stone-200 bg-white/85 text-stone-500 transition duration-300 hover:border-stone-300 hover:text-stone-900"
+          className={`absolute right-4 top-4 inline-flex h-10 w-10 items-center justify-center rounded-full border transition duration-300 ${
+            isDarkTheme
+              ? "border-white/10 bg-white/5 text-stone-300 hover:border-white/20 hover:text-white"
+              : "border-stone-200 bg-white/85 text-stone-500 hover:border-stone-300 hover:text-stone-900"
+          }`}
         >
           <svg
             aria-hidden="true"
@@ -74,17 +89,29 @@ function AddModal({
           </svg>
         </button>
 
-        <div className="mb-6 pr-12">
-          <p className="text-xs font-semibold uppercase tracking-[0.34em] text-stone-400">
+        <div className="mb-6 pr-12 sm:pr-14">
+          <p
+            className={`text-xs font-semibold uppercase tracking-[0.34em] ${
+              isDarkTheme ? "text-stone-500" : "text-stone-400"
+            }`}
+          >
             Create note
           </p>
           {title && (
-            <h2 className="font-display mt-3 text-3xl font-semibold text-stone-950">
+            <h2
+              className={`font-display mt-3 text-2xl font-semibold sm:text-3xl ${
+                isDarkTheme ? "text-stone-50" : "text-stone-950"
+              }`}
+            >
               {title}
             </h2>
           )}
           {description && (
-            <p className="mt-3 max-w-2xl text-sm leading-6 text-stone-600">
+            <p
+              className={`mt-3 max-w-2xl text-sm leading-6 ${
+                isDarkTheme ? "text-stone-300" : "text-stone-600"
+              }`}
+            >
               {description}
             </p>
           )}

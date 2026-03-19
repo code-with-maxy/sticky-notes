@@ -11,6 +11,30 @@
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  --page-bg: #fbf7f1;
+  --page-grid: rgba(103, 70, 39, 0.04);
+  --orb-left: rgba(255, 219, 176, 0.55);
+  --orb-right: rgba(255, 194, 173, 0.35);
+  --page-grad-start: #fbf7f1;
+  --page-grad-mid: #f6eadf;
+  --page-grad-end: #f3e5d2;
+  --selection-bg: rgba(250, 185, 96, 0.35);
+  --selection-text: #1f140c;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  color: #f3eee6;
+  background-color: #14110f;
+  --page-bg: #14110f;
+  --page-grid: rgba(255, 255, 255, 0.04);
+  --orb-left: rgba(232, 174, 95, 0.18);
+  --orb-right: rgba(214, 121, 91, 0.16);
+  --page-grad-start: #14110f;
+  --page-grad-mid: #171311;
+  --page-grad-end: #1a1614;
+  --selection-bg: rgba(255, 208, 119, 0.3);
+  --selection-text: #fff7ed;
 }
 
 * {
@@ -25,8 +49,8 @@ body {
   margin: 0;
   min-width: 320px;
   min-height: 100vh;
-  background: #fbf7f1;
-  color: #23150c;
+  background: var(--page-bg);
+  color: inherit;
 }
 
 body::before {
@@ -35,8 +59,8 @@ body::before {
   inset: 0;
   pointer-events: none;
   background-image:
-    linear-gradient(rgba(103, 70, 39, 0.04) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(103, 70, 39, 0.04) 1px, transparent 1px);
+    linear-gradient(var(--page-grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--page-grid) 1px, transparent 1px);
   background-size: 36px 36px;
   mask-image: radial-gradient(circle at center, black 32%, transparent 85%);
 }
@@ -61,14 +85,120 @@ img {
   min-height: 100vh;
 }
 
+.app-shell {
+  background:
+    radial-gradient(circle at top left, var(--orb-left), transparent 32%),
+    radial-gradient(circle at 80% 0%, var(--orb-right), transparent 28%),
+    linear-gradient(
+      135deg,
+      var(--page-grad-start) 0%,
+      var(--page-grad-mid) 48%,
+      var(--page-grad-end) 100%
+    );
+}
+
+.app-shell::before,
+.app-shell::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  border-radius: 9999px;
+  filter: blur(70px);
+}
+
+.app-shell::before {
+  left: -6rem;
+  top: 6rem;
+  height: 18rem;
+  width: 18rem;
+  background: var(--orb-left);
+}
+
+.app-shell::after {
+  right: -4rem;
+  bottom: 0;
+  height: 20rem;
+  width: 20rem;
+  background: var(--orb-right);
+}
+
 .font-display {
   font-family: "Trebuchet MS", "Aptos Display", "Segoe UI", sans-serif;
   letter-spacing: -0.02em;
 }
 
+.lanyard {
+  position: relative;
+  width: 220px;
+  height: 320px;
+}
+
+.lanyard__ring {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  height: 34px;
+  width: 34px;
+  transform: translateX(-50%);
+  border-radius: 9999px;
+  border-width: 2px;
+  box-shadow: 0 10px 24px -20px rgba(0, 0, 0, 0.5);
+}
+
+.lanyard__rope {
+  position: absolute;
+  left: 50%;
+  top: 28px;
+  height: 118px;
+  width: 4px;
+  transform: translateX(-50%);
+  border-radius: 9999px;
+}
+
+.lanyard__clip {
+  position: absolute;
+  left: 50%;
+  top: 132px;
+  height: 20px;
+  width: 44px;
+  transform: translateX(-50%);
+  border-radius: 9999px;
+  border-width: 1px;
+}
+
+.lanyard__card {
+  position: absolute;
+  left: 50%;
+  top: 146px;
+  width: 220px;
+  min-height: 156px;
+  transform-origin: top center;
+  transform: translateX(-50%) rotate(-6deg);
+  border-width: 1px;
+  border-radius: 28px;
+  padding: 1.25rem;
+  animation: lanyard-swing 5.4s ease-in-out infinite;
+}
+
+.lanyard:hover .lanyard__card {
+  animation-play-state: paused;
+  transform: translateX(-50%) rotate(0deg) translateY(-6px);
+}
+
+@keyframes lanyard-swing {
+  0%,
+  100% {
+    transform: translateX(-50%) rotate(-6deg);
+  }
+
+  50% {
+    transform: translateX(-50%) rotate(7deg);
+  }
+}
+
 ::selection {
-  background: rgba(250, 185, 96, 0.35);
-  color: #1f140c;
+  background: var(--selection-bg);
+  color: var(--selection-text);
 }
 
 *::-webkit-scrollbar {
@@ -76,10 +206,30 @@ img {
 }
 
 *::-webkit-scrollbar-track {
-  background: rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.05);
 }
 
 *::-webkit-scrollbar-thumb {
   border-radius: 9999px;
-  background: rgba(103, 70, 39, 0.28);
+  background: rgba(134, 113, 89, 0.38);
+}
+
+@media (max-width: 640px) {
+  body::before {
+    background-size: 26px 26px;
+  }
+
+  .app-shell::before {
+    left: -8rem;
+    top: 10rem;
+    height: 14rem;
+    width: 14rem;
+  }
+
+  .app-shell::after {
+    right: -6rem;
+    bottom: 4rem;
+    height: 15rem;
+    width: 15rem;
+  }
 }

@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import type { Note } from "../service/sticky-notes";
-import { notes_json } from "../service/sticky-notes";
 import { createNote, fetchNotes } from "../service/notes-api";
 import AddModal from "./AddModal";
 import Card from "./Card";
+import LanyardBadge from "./LanyardBadge";
 
 interface FormData {
   name: string;
@@ -13,11 +13,9 @@ interface FormData {
 }
 
 type FormFieldElement = HTMLInputElement | HTMLTextAreaElement;
-type SyncState = "syncing" | "online" | "offline";
+type ThemeMode = "light" | "dark";
 
-const inputClassName =
-  "mt-2 w-full rounded-2xl border border-stone-200 bg-white/90 px-4 py-3 text-sm text-stone-900 outline-none transition duration-300 placeholder:text-stone-400 focus:border-stone-900 focus:ring-4 focus:ring-amber-100";
-const STORAGE_KEY = "sticky-notes-board";
+const THEME_STORAGE_KEY = "sticky-notes-theme";
 
 const getEmptyFormData = (): FormData => ({
   name: "",
@@ -25,22 +23,6 @@ const getEmptyFormData = (): FormData => ({
   link: "",
   img: "",
 });
-
-const isNote = (value: unknown): value is Note => {
-  if (!value || typeof value !== "object") {
-    return false;
-  }
-
-  const note = value as Partial<Note>;
-
-  return (
-    typeof note.id === "string" &&
-    typeof note.name === "string" &&
-    typeof note.content === "string" &&
-    typeof note.link === "string" &&
-    typeof note.img === "string"
-  );
-};
 
 const dedupeNotes = (notes: Note[]) => {
   const seen = new Set<string>();
@@ -55,45 +37,32 @@ const dedupeNotes = (notes: Note[]) => {
   });
 };
 
-const getInitialNotes = (): Note[] => {
+const getInitialTheme = (): ThemeMode => {
   if (typeof window === "undefined") {
-    return notes_json;
+    return "light";
   }
 
-  try {
-    const storedNotes = window.localStorage.getItem(STORAGE_KEY);
+  const storedTheme = window.localStorage.getItem(THEME_STORAGE_KEY);
 
-    if (!storedNotes) {
-      return notes_json;
-    }
-
-    const parsedNotes: unknown = JSON.parse(storedNotes);
-
-    if (!Array.isArray(parsedNotes)) {
-      return notes_json;
-    }
-
-    const validNotes = parsedNotes.filter(isNote);
-
-    return validNotes.length === parsedNotes.length
-      ? dedupeNotes(validNotes)
-      : notes_json;
-  } catch {
-    return notes_json;
+  if (storedTheme === "light" || storedTheme === "dark") {
+    return storedTheme;
   }
+
+  return window.matchMedia("(prefers-color-scheme: dark)").matches
+    ? "dark"
+    : "light";
 };
 
 export default function Notes() {
   const [search, setSearch] = useState("");
-  const [stickyNotes, setStickyNotes] = useState<Note[]>(getInitialNotes);
+  const [theme, setTheme] = useState<ThemeMode>(getInitialTheme);
   const [showModal, setShowModal] = useState(false);
   const [formData, setFormData] = useState<FormData>(getEmptyFormData);
   const [errors, setErrors] = useState<Partial<FormData>>({});
-  const [syncState, setSyncState] = useState<SyncState>("syncing");
-  const [statusMessage, setStatusMessage] = useState(
-    "Connecting to backend..."
-  );
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [stickyNotes, setStickyNotes] = useState<Note[]>([]);
+  const [apiError, setApiError] = useState("");
+  const [isLoading, setIsLoading] = useState(true);
 
   const normalizedSearch = search.trim().toLowerCase();
   const filteredNotes = stickyNotes.filter((note) => {
@@ -105,15 +74,28 @@ export default function Notes() {
       .toLowerCase()
       .includes(normalizedSearch);
   });
+  const totalNotesLabel = `${stickyNotes.length} ${
+    stickyNotes.length === 1 ? "note" : "notes"
+  } added in total`;
+  const showingNotesLabel = normalizedSearch
+    ? `${filteredNotes.length} ${
+        filteredNotes.length === 1 ? "note" : "notes"
+      } matching "${search.trim()}"`
+    : "Everything on your board";
+  const isDarkTheme = theme === "dark";
 
   useEffect(() => {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(stickyNotes));
-  }, [stickyNotes]);
+    window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+    document.documentElement.dataset.theme = theme;
+  }, [theme]);
 
   useEffect(() => {
     let isActive = true;
 
     const loadNotes = async () => {
+      setIsLoading(true);
+      setApiError("");
+
       try {
         const apiNotes = await fetchNotes();
 
@@ -121,18 +103,17 @@ export default function Notes() {
           return;
         }
 
-        setStickyNotes((current) => dedupeNotes([...apiNotes, ...current]));
-        setSyncState("online");
-        setStatusMessage("Backend connected. New sticky notes will sync.");
+        setStickyNotes(dedupeNotes(apiNotes));
       } catch {
         if (!isActive) {
           return;
         }
 
-        setSyncState("offline");
-        setStatusMessage(
-          "Backend is offline right now. Using browser-saved notes for now."
-        );
+        setApiError("Could not load notes from the server.");
+      } finally {
+        if (isActive) {
+          setIsLoading(false);
+        }
       }
     };
 
@@ -148,6 +129,15 @@ export default function Notes() {
     setErrors({});
     setFormData(getEmptyFormData());
     setIsSubmitting(false);
+  };
+
+  const openModal = () => {
+    setApiError("");
+    setShowModal(true);
+  };
+
+  const handleThemeToggle = () => {
+    setTheme((current) => (current === "light" ? "dark" : "light"));
   };
 
   const handleChange = (event: React.ChangeEvent<FormFieldElement>) => {
@@ -209,213 +199,379 @@ export default function Notes() {
       img: formData.img.trim(),
     };
 
+    setApiError("");
     setIsSubmitting(true);
 
     try {
       const savedNote = await createNote(noteDraft);
-
-      setStickyNotes((current) => [savedNote, ...current]);
-      setSyncState("online");
-      setStatusMessage("Saved to backend successfully.");
+      setStickyNotes((current) => dedupeNotes([savedNote, ...current]));
       closeModal();
     } catch {
-      const fallbackNote: Note = {
-        id: crypto.randomUUID(),
-        ...noteDraft,
-      };
-
-      setStickyNotes((current) => [fallbackNote, ...current]);
-      setSyncState("offline");
-      setStatusMessage(
-        "Saved in this browser only because the backend could not be reached."
-      );
-      closeModal();
+      setApiError("Could not save note. Please try again.");
+      setIsSubmitting(false);
     }
   };
 
-  const statusStyles =
-    syncState === "online"
-      ? "border-emerald-200/70 bg-emerald-50/85 text-emerald-950"
-      : syncState === "offline"
-        ? "border-amber-200/70 bg-amber-50/85 text-amber-950"
-        : "border-stone-200/70 bg-white/75 text-stone-700";
+  const shellPanelClasses = isDarkTheme
+    ? "border-white/10 bg-white/5 shadow-[0_28px_80px_-34px_rgba(0,0,0,0.7)]"
+    : "border-white/70 bg-white/75 shadow-[0_28px_80px_-34px_rgba(68,40,16,0.45)]";
 
-  const statusDot =
-    syncState === "online"
-      ? "bg-emerald-500"
-      : syncState === "offline"
-        ? "bg-amber-500"
-        : "bg-stone-400";
+  const badgeClasses = isDarkTheme
+    ? "border-white/10 bg-white/5 text-stone-300"
+    : "border-stone-200 bg-white/90 text-stone-600";
+
+  const searchInputClasses = isDarkTheme
+    ? "border-white/10 bg-white/5 text-stone-100 placeholder:text-stone-500 focus:border-amber-300 focus:ring-amber-500/15"
+    : "border-stone-200 bg-white/95 text-stone-900 placeholder:text-stone-400 focus:border-stone-900 focus:ring-amber-100";
+
+  const pillBaseClasses =
+    "inline-flex items-center gap-3 rounded-full border px-4 py-3 shadow-sm transition duration-300 hover:-translate-y-0.5 hover:shadow-md";
+
+  const inputClassName = `mt-2 w-full rounded-2xl border px-4 py-3 text-sm outline-none transition duration-300 ${
+    isDarkTheme
+      ? "border-white/10 bg-white/5 text-stone-100 placeholder:text-stone-500 focus:border-amber-300 focus:ring-4 focus:ring-amber-500/15"
+      : "border-stone-200 bg-white/90 text-stone-900 placeholder:text-stone-400 focus:border-stone-900 focus:ring-4 focus:ring-amber-100"
+  }`;
 
   return (
     <>
-      <section className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
-        <div className="grid gap-6 xl:grid-cols-[minmax(0,1.45fr)_320px]">
-          <div className="space-y-6">
-            <div className="overflow-hidden rounded-[34px] border border-white/70 bg-white/75 p-6 shadow-[0_28px_80px_-34px_rgba(68,40,16,0.45)] backdrop-blur sm:p-8">
-              <div className="flex flex-col gap-8">
-                <div className="flex flex-col gap-6 lg:flex-row lg:items-start lg:justify-between">
-                  <div className="max-w-2xl">
-                    <span className="inline-flex items-center gap-2 rounded-full border border-stone-200 bg-white/90 px-3 py-2 text-[11px] font-semibold uppercase tracking-[0.28em] text-stone-600 shadow-sm">
-                      <span className="h-2 w-2 rounded-full bg-amber-400" />
-                      Smart pinboard
-                    </span>
-                    <h1 className="font-display mt-4 text-4xl font-semibold leading-tight text-stone-950 sm:text-5xl">
-                      Your sticky notes, with backend storage now in the loop.
-                    </h1>
-                    <p className="mt-4 max-w-xl text-base leading-7 text-stone-600">
-                      Save tutorials, references, and inspiration in a board
-                      that feels cleaner to scan, easier to search, and ready
-                      to sync through an API.
+      <section className="mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
+        <div className="space-y-6">
+          <div
+            className={`overflow-hidden rounded-[34px] border p-5 backdrop-blur sm:p-8 ${shellPanelClasses}`}
+          >
+            <div className="flex flex-col gap-6 sm:gap-8">
+              <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
+                <div className="flex items-center gap-4">
+                  <div
+                    className={`flex h-14 w-14 shrink-0 items-center justify-center rounded-[18px] border shadow-sm ${
+                      isDarkTheme
+                        ? "border-white/10 bg-amber-300 text-stone-950"
+                        : "border-amber-200 bg-white text-amber-700"
+                    }`}
+                  >
+                    <svg
+                      aria-hidden="true"
+                      xmlns="http://www.w3.org/2000/svg"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.8"
+                      className="h-7 w-7"
+                    >
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        d="M7.5 4.5h6.879a2.25 2.25 0 0 1 1.591.659l2.871 2.871a2.25 2.25 0 0 1 .659 1.591V18a1.5 1.5 0 0 1-1.5 1.5h-10.5A1.5 1.5 0 0 1 6 18V6A1.5 1.5 0 0 1 7.5 4.5Z"
+                      />
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        d="M9 9.75h6M9 13.5h6M9 17.25h3.75"
+                      />
+                    </svg>
+                  </div>
+                  <div>
+                    <p
+                      className={`text-xs font-semibold uppercase tracking-[0.28em] ${
+                        isDarkTheme ? "text-stone-500" : "text-stone-400"
+                      }`}
+                    >
+                      Sticky Notes
+                    </p>
+                    <p
+                      className={`mt-1 text-sm leading-6 ${
+                        isDarkTheme ? "text-stone-300" : "text-stone-600"
+                      }`}
+                    >
+                      Capture ideas, links, and learning notes in one place.
                     </p>
                   </div>
-
-                  <div className="grid gap-3 sm:grid-cols-2 lg:w-[290px]">
-                    <div className="rounded-[24px] bg-stone-950 p-4 text-stone-50 shadow-[0_18px_40px_-24px_rgba(28,17,8,0.8)]">
-                      <p className="text-xs font-semibold uppercase tracking-[0.24em] text-stone-400">
-                        Total notes
-                      </p>
-                      <p className="mt-3 text-3xl font-semibold">
-                        {stickyNotes.length}
-                      </p>
-                      <p className="mt-1 text-xs text-stone-400">
-                        Local UI with backend-ready storage.
-                      </p>
-                    </div>
-
-                    <div className="rounded-[24px] border border-amber-200/70 bg-amber-50/80 p-4 shadow-[0_18px_40px_-24px_rgba(120,84,24,0.3)]">
-                      <p className="text-xs font-semibold uppercase tracking-[0.24em] text-amber-800">
-                        Showing
-                      </p>
-                      <p className="mt-3 text-3xl font-semibold text-stone-950">
-                        {filteredNotes.length}
-                      </p>
-                      <p className="mt-1 text-xs text-stone-500">
-                        {normalizedSearch
-                          ? `Matches for "${search.trim()}".`
-                          : "Everything on your board."}
-                      </p>
-                    </div>
-                  </div>
                 </div>
 
-                <div className={`rounded-[24px] border px-4 py-3 ${statusStyles}`}>
-                  <div className="flex items-start gap-3">
-                    <span className={`mt-1 h-2.5 w-2.5 rounded-full ${statusDot}`} />
-                    <div>
-                      <p className="text-sm font-semibold">
-                        {syncState === "online"
-                          ? "Backend connected"
-                          : syncState === "offline"
-                            ? "Backend unavailable"
-                            : "Checking backend"}
-                      </p>
-                      <p className="mt-1 text-sm leading-6">{statusMessage}</p>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_auto]">
-                  <label className="relative block">
-                    <span className="pointer-events-none absolute inset-y-0 left-4 flex items-center text-stone-400">
-                      <svg
-                        aria-hidden="true"
-                        xmlns="http://www.w3.org/2000/svg"
-                        viewBox="0 0 20 20"
-                        fill="currentColor"
-                        className="h-5 w-5"
-                      >
-                        <path
-                          fillRule="evenodd"
-                          d="M9 3.5a5.5 5.5 0 1 0 3.473 9.765l3.63 3.63a.75.75 0 1 0 1.06-1.06l-3.629-3.63A5.5 5.5 0 0 0 9 3.5ZM5 9a4 4 0 1 1 8 0 4 4 0 0 1-8 0Z"
-                          clipRule="evenodd"
-                        />
-                      </svg>
-                    </span>
-                    <input
-                      type="search"
-                      aria-label="Search notes"
-                      placeholder="Search by title or description"
-                      value={search}
-                      onChange={(event) => setSearch(event.target.value)}
-                      className="w-full rounded-[22px] border border-stone-200 bg-white/95 py-4 pl-12 pr-4 text-sm text-stone-900 shadow-sm outline-none transition duration-300 placeholder:text-stone-400 focus:border-stone-900 focus:ring-4 focus:ring-amber-100"
-                    />
-                  </label>
-
+                <div className="flex justify-end">
                   <button
                     type="button"
-                    title="Add sticky note"
-                    onClick={() => setShowModal(true)}
-                    className="inline-flex items-center justify-center gap-2 rounded-[22px] bg-stone-950 px-6 py-4 text-sm font-semibold text-white shadow-[0_16px_30px_-18px_rgba(28,17,8,0.9)] transition duration-300 hover:bg-stone-800"
+                    onClick={handleThemeToggle}
+                    aria-label={`Switch to ${
+                      isDarkTheme ? "light" : "dark"
+                    } theme`}
+                    className={`inline-flex w-fit items-center gap-3 rounded-full border px-4 py-2.5 text-sm font-semibold transition duration-300 ${
+                      isDarkTheme
+                        ? "border-white/10 bg-white/5 text-stone-100 hover:border-white/20 hover:bg-white/10"
+                        : "border-stone-200 bg-white/95 text-stone-700 hover:border-stone-300 hover:bg-white"
+                    }`}
                   >
-                    <span className="text-lg leading-none">+</span>
-                    Add sticky
+                    <span
+                      className={`inline-flex h-8 w-8 items-center justify-center rounded-full ${
+                        isDarkTheme
+                          ? "bg-amber-300 text-stone-950"
+                          : "bg-stone-950 text-white"
+                      }`}
+                    >
+                      {isDarkTheme ? "L" : "D"}
+                    </span>
+                    <span>{isDarkTheme ? "Light theme" : "Dark theme"}</span>
                   </button>
                 </div>
               </div>
-            </div>
 
-            {filteredNotes.length > 0 ? (
-              <div className="grid gap-5 md:grid-cols-2 2xl:grid-cols-3">
-                {filteredNotes.map((note, index) => (
-                  <Card key={note.id} note={note} index={index} />
-                ))}
-              </div>
-            ) : (
-              <div className="rounded-[30px] border border-dashed border-stone-300 bg-white/65 p-10 text-center shadow-[0_24px_70px_-36px_rgba(68,40,16,0.45)] backdrop-blur">
-                <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-stone-950 text-white shadow-lg">
-                  <svg
-                    aria-hidden="true"
-                    xmlns="http://www.w3.org/2000/svg"
-                    viewBox="0 0 20 20"
-                    fill="currentColor"
-                    className="h-6 w-6"
+              <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_220px] lg:items-start">
+                <div className="max-w-4xl">
+                  <span
+                    className={`inline-flex w-fit items-center gap-2 rounded-full px-3 py-2 text-[11px] font-semibold uppercase tracking-[0.28em] shadow-sm ${badgeClasses}`}
                   >
-                    <path
-                      fillRule="evenodd"
-                      d="M9 3.5a5.5 5.5 0 1 0 3.473 9.765l3.63 3.63a.75.75 0 1 0 1.06-1.06l-3.629-3.63A5.5 5.5 0 0 0 9 3.5ZM5 9a4 4 0 1 1 8 0 4 4 0 0 1-8 0Z"
-                      clipRule="evenodd"
-                    />
-                  </svg>
+                    <span className="h-2 w-2 rounded-full bg-amber-400" />
+                    Quick capture
+                  </span>
+                  <h1
+                    className={`mt-4 font-display text-4xl font-semibold leading-tight sm:text-5xl ${
+                      isDarkTheme ? "text-stone-50" : "text-stone-950"
+                    }`}
+                  >
+                    One board for notes, links, and the ideas you want to keep
+                    close.
+                  </h1>
+                  <p
+                    className={`mt-4 max-w-3xl text-base leading-7 ${
+                      isDarkTheme ? "text-stone-300" : "text-stone-600"
+                    }`}
+                  >
+                    A smarter way to capture, organize, and revisit your ideas.
+                    Save what matters, find it quickly.
+                  </p>
+
+                  <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+                    <div className="group relative">
+                      <div
+                        className={`${pillBaseClasses} ${
+                          isDarkTheme
+                            ? "border-white/10 bg-white/5 hover:border-white/20"
+                            : "border-stone-200 bg-white/92 hover:border-stone-300"
+                        }`}
+                      >
+                        <div>
+                          <p
+                            className={`text-[11px] font-semibold uppercase tracking-[0.26em] ${
+                              isDarkTheme ? "text-stone-500" : "text-stone-400"
+                            }`}
+                          >
+                            Added
+                          </p>
+                          <p
+                            className={`mt-1 text-sm font-medium ${
+                              isDarkTheme ? "text-stone-300" : "text-stone-600"
+                            }`}
+                          >
+                            Total notes
+                          </p>
+                        </div>
+                        <span
+                          className={`inline-flex h-12 min-w-[3rem] items-center justify-center rounded-full px-3 text-xl font-semibold ${
+                            isDarkTheme
+                              ? "bg-amber-300 text-stone-950"
+                              : "bg-stone-950 text-white"
+                          }`}
+                        >
+                          {stickyNotes.length}
+                        </span>
+                      </div>
+                      <div
+                        className={`pointer-events-none absolute left-1/2 top-full z-10 mt-3 hidden w-max -translate-x-1/2 rounded-2xl px-4 py-2 text-sm shadow-lg transition duration-200 group-hover:block ${
+                          isDarkTheme
+                            ? "bg-stone-100 text-stone-950"
+                            : "bg-stone-950 text-white"
+                        } sm:block sm:opacity-0 sm:group-hover:translate-y-0.5 sm:group-hover:opacity-100`}
+                      >
+                        {totalNotesLabel}
+                      </div>
+                    </div>
+
+                    <div className="group relative">
+                      <div
+                        className={`${pillBaseClasses} ${
+                          isDarkTheme
+                            ? "border-amber-400/20 bg-amber-300/10 hover:border-amber-300/35"
+                            : "border-amber-200/80 bg-amber-50/90 hover:border-amber-300"
+                        }`}
+                      >
+                        <div>
+                          <p
+                            className={`text-[11px] font-semibold uppercase tracking-[0.26em] ${
+                              isDarkTheme
+                                ? "text-amber-200/80"
+                                : "text-amber-700"
+                            }`}
+                          >
+                            Showing
+                          </p>
+                          <p
+                            className={`mt-1 text-sm font-medium ${
+                              isDarkTheme ? "text-stone-300" : "text-stone-600"
+                            }`}
+                          >
+                            On this board
+                          </p>
+                        </div>
+                        <span
+                          className={`inline-flex h-12 min-w-[3rem] items-center justify-center rounded-full px-3 text-xl font-semibold shadow-sm ${
+                            isDarkTheme
+                              ? "bg-[#2d241f] text-stone-50"
+                              : "bg-white text-stone-950"
+                          }`}
+                        >
+                          {filteredNotes.length}
+                        </span>
+                      </div>
+                      <div
+                        className={`pointer-events-none absolute left-1/2 top-full z-10 mt-3 hidden max-w-[18rem] -translate-x-1/2 rounded-2xl border px-4 py-2 text-sm shadow-lg transition duration-200 group-hover:block ${
+                          isDarkTheme
+                            ? "border-white/10 bg-[#211b18] text-stone-200"
+                            : "border-amber-200/80 bg-white text-stone-700"
+                        } sm:block sm:opacity-0 sm:group-hover:translate-y-0.5 sm:group-hover:opacity-100`}
+                      >
+                        {showingNotesLabel}
+                      </div>
+                    </div>
+                  </div>
                 </div>
-                <h2 className="font-display mt-5 text-2xl font-semibold text-stone-950">
-                  Nothing matched that search.
-                </h2>
-                <p className="mt-3 text-sm leading-6 text-stone-600">
-                  Try a broader word, or create a fresh note to expand your
-                  board.
-                </p>
+
+                <LanyardBadge theme={theme} />
+              </div>
+
+              <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_auto]">
+                <label className="relative block">
+                  <span
+                    className={`pointer-events-none absolute inset-y-0 left-4 flex items-center ${
+                      isDarkTheme ? "text-stone-500" : "text-stone-400"
+                    }`}
+                  >
+                    <svg
+                      aria-hidden="true"
+                      xmlns="http://www.w3.org/2000/svg"
+                      viewBox="0 0 20 20"
+                      fill="currentColor"
+                      className="h-5 w-5"
+                    >
+                      <path
+                        fillRule="evenodd"
+                        d="M9 3.5a5.5 5.5 0 1 0 3.473 9.765l3.63 3.63a.75.75 0 1 0 1.06-1.06l-3.629-3.63A5.5 5.5 0 0 0 9 3.5ZM5 9a4 4 0 1 1 8 0 4 4 0 0 1-8 0Z"
+                        clipRule="evenodd"
+                      />
+                    </svg>
+                  </span>
+                  <input
+                    type="search"
+                    aria-label="Search notes"
+                    placeholder="Search by title or description"
+                    value={search}
+                    onChange={(event) => setSearch(event.target.value)}
+                    className={`w-full rounded-[22px] border py-4 pl-12 pr-4 text-sm shadow-sm outline-none transition duration-300 ${searchInputClasses}`}
+                  />
+                </label>
+
                 <button
                   type="button"
-                  onClick={() => setShowModal(true)}
-                  className="mt-6 inline-flex items-center rounded-full bg-stone-950 px-5 py-3 text-sm font-semibold text-white transition duration-300 hover:bg-stone-800"
+                  title="Add sticky note"
+                  onClick={openModal}
+                  className={`inline-flex items-center justify-center gap-2 rounded-[22px] px-6 py-4 text-sm font-semibold transition duration-300 ${
+                    isDarkTheme
+                      ? "bg-amber-300 text-stone-950 shadow-[0_16px_30px_-18px_rgba(0,0,0,0.8)] hover:bg-amber-200"
+                      : "bg-stone-950 text-white shadow-[0_16px_30px_-18px_rgba(28,17,8,0.9)] hover:bg-stone-800"
+                  }`}
                 >
-                  Create a new note
+                  <span className="text-lg leading-none">+</span>
+                  Add sticky
                 </button>
               </div>
-            )}
+            </div>
           </div>
 
-          <aside className="space-y-5">
-            <div className="rounded-[30px] border border-amber-200/60 bg-amber-50/85 p-6 shadow-[0_24px_70px_-40px_rgba(120,84,24,0.35)]">
-              <p className="text-xs font-semibold uppercase tracking-[0.28em] text-amber-700">
-                Quick tip
-              </p>
-              <p className="mt-3 text-sm leading-6 text-amber-950">
-                Run the API server with `npm run server`, then the app can read
-                and save sticky notes through `/api/notes`.
-              </p>
+          {apiError && (
+            <div
+              className={`rounded-[24px] border px-4 py-3 text-sm ${
+                isDarkTheme
+                  ? "border-rose-400/25 bg-rose-500/10 text-rose-100"
+                  : "border-rose-200 bg-rose-50 text-rose-700"
+              }`}
+            >
+              {apiError}
             </div>
-            <div className="rounded-[30px] border border-amber-200/60 bg-amber-50/85 p-6 shadow-[0_24px_70px_-40px_rgba(120,84,24,0.35)]">
-              <p className="text-xs font-semibold uppercase tracking-[0.28em] text-amber-700">
-                Better scanning
-              </p>
-              <p className="mt-1 text-sm leading-6 text-amber-950">
-                Recent notes, totals, search, and backend status are visible
-                without feeling crowded.
-              </p>
+          )}
+
+          {isLoading ? (
+            <div
+              className={`rounded-[30px] border border-dashed p-8 text-center backdrop-blur sm:p-10 ${
+                isDarkTheme
+                  ? "border-white/10 bg-white/5 text-stone-200 shadow-[0_24px_70px_-36px_rgba(0,0,0,0.7)]"
+                  : "border-stone-300 bg-white/65 text-stone-700 shadow-[0_24px_70px_-36px_rgba(68,40,16,0.45)]"
+              }`}
+            >
+              Loading your notes...
             </div>
-          </aside>
+          ) : filteredNotes.length > 0 ? (
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+              {filteredNotes.map((note, index) => (
+                <Card key={note.id} note={note} index={index} theme={theme} />
+              ))}
+            </div>
+          ) : (
+            <div
+              className={`rounded-[30px] border border-dashed p-8 text-center backdrop-blur sm:p-10 ${
+                isDarkTheme
+                  ? "border-white/10 bg-white/5 shadow-[0_24px_70px_-36px_rgba(0,0,0,0.7)]"
+                  : "border-stone-300 bg-white/65 shadow-[0_24px_70px_-36px_rgba(68,40,16,0.45)]"
+              }`}
+            >
+              <div
+                className={`mx-auto flex h-16 w-16 items-center justify-center rounded-full shadow-lg ${
+                  isDarkTheme
+                    ? "bg-amber-300 text-stone-950"
+                    : "bg-stone-950 text-white"
+                }`}
+              >
+                <svg
+                  aria-hidden="true"
+                  xmlns="http://www.w3.org/2000/svg"
+                  viewBox="0 0 20 20"
+                  fill="currentColor"
+                  className="h-6 w-6"
+                >
+                  <path
+                    fillRule="evenodd"
+                    d="M9 3.5a5.5 5.5 0 1 0 3.473 9.765l3.63 3.63a.75.75 0 1 0 1.06-1.06l-3.629-3.63A5.5 5.5 0 0 0 9 3.5ZM5 9a4 4 0 1 1 8 0 4 4 0 0 1-8 0Z"
+                    clipRule="evenodd"
+                  />
+                </svg>
+              </div>
+              <h2
+                className={`font-display mt-5 text-2xl font-semibold ${
+                  isDarkTheme ? "text-stone-50" : "text-stone-950"
+                }`}
+              >
+                Nothing matched that search.
+              </h2>
+              <p
+                className={`mt-3 text-sm leading-6 ${
+                  isDarkTheme ? "text-stone-300" : "text-stone-600"
+                }`}
+              >
+                Try a broader word, or create a fresh note to expand your
+                board.
+              </p>
+              <button
+                type="button"
+                onClick={openModal}
+                className={`mt-6 inline-flex items-center rounded-full px-5 py-3 text-sm font-semibold transition duration-300 ${
+                  isDarkTheme
+                    ? "bg-amber-300 text-stone-950 hover:bg-amber-200"
+                    : "bg-stone-950 text-white hover:bg-stone-800"
+                }`}
+              >
+                Create a new note
+              </button>
+            </div>
+          )}
         </div>
       </section>
 
@@ -424,15 +580,20 @@ export default function Notes() {
         title="Add a fresh sticky note"
         description="Drop in a title, short description, resource link, and preview image to keep your board visually rich."
         onClose={closeModal}
+        theme={theme}
       >
         <form
           onSubmit={handleAddNotes}
           autoComplete="off"
-          className="grid gap-6 lg:grid-cols-[minmax(0,1.45fr)_260px]"
+          className="grid gap-5 lg:grid-cols-[minmax(0,1.35fr)_240px]"
         >
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="sm:col-span-2">
-              <label className="text-sm font-semibold text-stone-700">
+              <label
+                className={`text-sm font-semibold ${
+                  isDarkTheme ? "text-stone-200" : "text-stone-700"
+                }`}
+              >
                 Note title
               </label>
               <input
@@ -449,7 +610,11 @@ export default function Notes() {
             </div>
 
             <div className="sm:col-span-2">
-              <label className="text-sm font-semibold text-stone-700">
+              <label
+                className={`text-sm font-semibold ${
+                  isDarkTheme ? "text-stone-200" : "text-stone-700"
+                }`}
+              >
                 Short description
               </label>
               <textarea
@@ -466,7 +631,11 @@ export default function Notes() {
             </div>
 
             <div>
-              <label className="text-sm font-semibold text-stone-700">
+              <label
+                className={`text-sm font-semibold ${
+                  isDarkTheme ? "text-stone-200" : "text-stone-700"
+                }`}
+              >
                 Resource URL
               </label>
               <input
@@ -483,7 +652,11 @@ export default function Notes() {
             </div>
 
             <div>
-              <label className="text-sm font-semibold text-stone-700">
+              <label
+                className={`text-sm font-semibold ${
+                  isDarkTheme ? "text-stone-200" : "text-stone-700"
+                }`}
+              >
                 Image URL
               </label>
               <input
@@ -500,7 +673,11 @@ export default function Notes() {
             </div>
           </div>
 
-          <div className="rounded-[28px] bg-stone-950 p-5 text-white shadow-[0_20px_60px_-24px_rgba(28,17,8,0.85)]">
+          <div
+            className={`rounded-[28px] p-5 shadow-[0_20px_60px_-24px_rgba(28,17,8,0.85)] ${
+              isDarkTheme ? "bg-[#100d0b] text-white" : "bg-stone-950 text-white"
+            }`}
+          >
             <p className="text-xs font-semibold uppercase tracking-[0.28em] text-stone-400">
               Live preview
             </p>
@@ -532,18 +709,30 @@ export default function Notes() {
             </div>
           </div>
 
+          {apiError && (
+            <p className="text-sm text-rose-500 lg:col-span-2">{apiError}</p>
+          )}
+
           <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end lg:col-span-2">
             <button
               type="button"
               onClick={closeModal}
-              className="rounded-full border border-stone-200 px-5 py-3 text-sm font-semibold text-stone-600 transition duration-300 hover:border-stone-300 hover:bg-stone-50 hover:text-stone-900"
+              className={`rounded-full border px-5 py-3 text-sm font-semibold transition duration-300 ${
+                isDarkTheme
+                  ? "border-white/10 text-stone-300 hover:border-white/20 hover:bg-white/5 hover:text-white"
+                  : "border-stone-200 text-stone-600 hover:border-stone-300 hover:bg-stone-50 hover:text-stone-900"
+              }`}
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={isSubmitting}
-              className="rounded-full bg-stone-950 px-6 py-3 text-sm font-semibold text-white transition duration-300 hover:bg-stone-800 disabled:cursor-not-allowed disabled:bg-stone-400"
+              className={`rounded-full px-6 py-3 text-sm font-semibold transition duration-300 disabled:cursor-not-allowed disabled:bg-stone-400 ${
+                isDarkTheme
+                  ? "bg-amber-300 text-stone-950 hover:bg-amber-200"
+                  : "bg-stone-950 text-white hover:bg-stone-800"
+              }`}
             >
               {isSubmitting ? "Saving..." : "Add note"}
             </button>

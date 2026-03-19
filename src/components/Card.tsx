@@ -3,6 +3,7 @@ import type { Note } from "../service/sticky-notes";
 type CardProps = {
   note: Note;
   index: number;
+  theme: "light" | "dark";
 };
 
 const accentThemes = [
@@ -55,12 +56,19 @@ function getSourceLabel(link: string) {
   }
 }
 
-function Card({ note, index }: CardProps) {
+function Card({ note, index, theme }: CardProps) {
   const accentTheme = accentThemes[index % accentThemes.length];
   const sourceLabel = getSourceLabel(note.link);
+  const isDarkTheme = theme === "dark";
 
   return (
-    <article className="group relative overflow-hidden rounded-[28px] border border-white/70 bg-white/90 shadow-[0_18px_50px_-26px_rgba(72,41,18,0.45)] transition duration-300 hover:-translate-y-1 hover:shadow-[0_28px_80px_-28px_rgba(72,41,18,0.55)]">
+    <article
+      className={`group relative flex h-full flex-col overflow-hidden rounded-[24px] border transition duration-300 hover:-translate-y-1 sm:rounded-[28px] ${
+        isDarkTheme
+          ? "border-white/10 bg-[#1d1917]/92 shadow-[0_18px_50px_-26px_rgba(0,0,0,0.65)] hover:shadow-[0_28px_80px_-28px_rgba(0,0,0,0.8)]"
+          : "border-white/70 bg-white/90 shadow-[0_18px_50px_-26px_rgba(72,41,18,0.45)] hover:shadow-[0_28px_80px_-28px_rgba(72,41,18,0.55)]"
+      }`}
+    >
       <div
         className={`pointer-events-none absolute inset-0 bg-gradient-to-br ${accentTheme.panel}`}
       />
@@ -72,14 +80,14 @@ function Card({ note, index }: CardProps) {
         className="relative block overflow-hidden"
       >
         <img
-          className="h-56 w-full object-cover transition duration-500 group-hover:scale-105"
+          className="h-44 w-full object-cover transition duration-500 group-hover:scale-105 sm:h-48 lg:h-52"
           src={note.img}
           alt={`${note.name} preview`}
           onError={(event) => {
             event.currentTarget.src = fallbackImage;
           }}
         />
-        <div className="absolute inset-0 bg-gradient-to-t from-stone-950/65 via-stone-950/10 to-transparent" />
+        <div className="absolute inset-0 bg-gradient-to-t from-stone-950/70 via-stone-950/10 to-transparent" />
 
         <div className="absolute inset-x-0 top-0 flex items-center justify-between px-4 py-4">
           <span
@@ -87,31 +95,49 @@ function Card({ note, index }: CardProps) {
           >
             {sourceLabel}
           </span>
-          <span className="rounded-full bg-white/90 px-3 py-1 text-[11px] font-semibold text-stone-700 shadow-sm">
+          <span
+            className={`rounded-full px-3 py-1 text-[11px] font-semibold shadow-sm ${
+              isDarkTheme
+                ? "bg-black/55 text-white"
+                : "bg-white/90 text-stone-700"
+            }`}
+          >
             #{String(index + 1).padStart(2, "0")}
           </span>
         </div>
       </a>
 
-      <div className="relative flex min-h-[220px] flex-col justify-between gap-5 p-5">
+      <div className="relative flex flex-1 flex-col justify-between gap-5 p-4 sm:p-5">
         <div className="space-y-3">
-          <h3 className="font-display text-[1.35rem] font-semibold leading-tight text-stone-950">
+          <h3
+            className={`font-display text-xl font-semibold leading-tight sm:text-[1.35rem] ${
+              isDarkTheme ? "text-stone-50" : "text-stone-950"
+            }`}
+          >
             {note.name}
           </h3>
-          <p className="min-h-[72px] text-sm leading-6 text-stone-600">
+          <p
+            className={`text-sm leading-6 ${
+              isDarkTheme ? "text-stone-300" : "text-stone-600"
+            }`}
+          >
             {note.content}
           </p>
         </div>
 
-        <div className="flex items-center justify-between gap-3">
-          <span className="text-xs font-semibold uppercase tracking-[0.28em] text-stone-400">
+        <div className="mt-auto flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <span
+            className={`text-xs font-semibold uppercase tracking-[0.28em] ${
+              isDarkTheme ? "text-stone-500" : "text-stone-400"
+            }`}
+          >
             Pinned resource
           </span>
           <a
             href={note.link}
             target="_blank"
             rel="noopener noreferrer"
-            className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold transition duration-300 ${accentTheme.button}`}
+            className={`inline-flex items-center justify-center gap-2 rounded-full px-4 py-2 text-sm font-semibold transition duration-300 ${accentTheme.button}`}
           >
             Open note
             <svg
